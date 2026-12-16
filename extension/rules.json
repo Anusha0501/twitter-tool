@@ -1,0 +1,52 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "regexFilter": "^https://([a-z0-9-]+\\.)?(x|twitter)\\.com/(i/api/)?1\\.1/dm/conversation/[^/?#]+/mark_read\\.json",
+      "requestMethods": ["post"],
+      "resourceTypes": ["xmlhttprequest", "ping", "other"]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "regexFilter": "^https://api\\.(x|twitter)\\.com/1\\.1/dm/conversation/[^/?#]+/mark_read\\.json",
+      "requestMethods": ["post"],
+      "resourceTypes": ["xmlhttprequest", "ping", "other"]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "regexFilter": "^https://([a-z0-9-]+\\.)?(x|twitter)\\.com/(i/api/)?1\\.1/dm/conversation/[^/?#]+/update_last_seen_event_id\\.json",
+      "requestMethods": ["post"],
+      "resourceTypes": ["xmlhttprequest", "ping", "other"]
+    }
+  },
+  {
+    "id": 4,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "regexFilter": "^https://([a-z0-9-]+\\.)?linkedin\\.com/voyager/api/.*([Ss]een[Rr]eceipt|[Mm]ark[Ss]een|[Ss]een[Ss]tatus)",
+      "requestMethods": ["post", "put", "patch"],
+      "resourceTypes": ["xmlhttprequest", "ping", "other"]
+    }
+  },
+  {
+    "id": 5,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "regexFilter": "^https://([a-z0-9-]+\\.)?(x|twitter)\\.com/(i/api/)?2/chat/conversations/[^/?#]+/read/?",
+      "requestMethods": ["post"],
+      "resourceTypes": ["xmlhttprequest", "ping", "other"]
+    }
+  }
+]

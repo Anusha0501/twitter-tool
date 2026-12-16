@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Seenless</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1d1a16;
+      --muted: #6e675e;
+      --line: #e4ddd2;
+      --paper: #f7f4ef;
+      --green: #0f6e45;
+      --green-soft: #d7efe3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      width: 280px;
+      margin: 0;
+      padding: 16px 16px 14px;
+      background: var(--paper);
+      color: var(--ink);
+      font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+    }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    h1 {
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 22px;
+      font-weight: 560;
+      letter-spacing: -0.03em;
+    }
+    .switch { position: relative; width: 44px; height: 26px; flex: none; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .switch span {
+      position: absolute;
+      inset: 0;
+      background: #b7b0a6;
+      border-radius: 26px;
+      cursor: pointer;
+      transition: background .2s ease;
+    }
+    .switch span::before {
+      content: "";
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      left: 3px;
+      top: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: transform .2s ease;
+    }
+    .switch input:checked + span { background: var(--green); }
+    .switch input:checked + span::before { transform: translateX(18px); }
+    .switch input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+    #status { margin: 14px 0 0; font-weight: 650; }
+    .count {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+    }
+    #count { font-variant-numeric: tabular-nums; }
+    .hint, #last, #access { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+    #access { color: #8d3428; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Seenless</h1>
+    <label class="switch">
+      <input type="checkbox" id="toggle" aria-label="Block read receipts">
+      <span></span>
+    </label>
+  </header>
+  <p id="status">Checking…</p>
+  <div class="count"><strong id="count">0</strong> read receipts blocked</div>
+  <p id="last" hidden></p>
+  <p id="access" hidden>Site access is off for X or LinkedIn. On this extension’s details page, turn on the x.com, twitter.com, and linkedin.com switches, then reload the chat tab.</p>
+  <p class="hint">Keep this on while the chat is open. Seen under a message you sent means the other person read it. This extension cannot block their phone.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

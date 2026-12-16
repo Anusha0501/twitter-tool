@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seenless — read it, leave it unseen</title>
+  <meta name="description" content="Seenless is a browser extension that lets you read X and LinkedIn messages without sending a Seen receipt.">
+  <link rel="icon" href="/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,640&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top">
+    <a class="wordmark" href="#top">Seenless</a>
+    <nav>
+      <a href="#try">Try it</a>
+      <a href="#install">Install</a>
+      <a class="nav-download" href="/seenless.zip">Download</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <p class="eyebrow">Browser extension for X and LinkedIn</p>
+      <h1>Read the message. Leave it unseen.</h1>
+      <p class="lede">Seenless stops the small “mark as read” request those sites send when you open a chat. Turn it on, read, leave. The other person still sees Delivered. Turn it off later and nothing is sent after the fact.</p>
+      <div class="hero-actions">
+        <a class="button primary" href="#try">Try it on this page</a>
+        <a class="button ghost" href="/seenless.zip">Download Seenless</a>
+      </div>
+      <p class="fine">The demo below is the thing you can try in the browser. The download is the extension that does this on x.com and linkedin.com.</p>
+    </section>
+
+    <section id="try" class="panel">
+      <div class="panel-head">
+        <h2>Try a chat</h2>
+        <p>Alex sent you a note. Open it with Seenless on, then off, and watch Alex’s screen.</p>
+      </div>
+      <div class="desk">
+        <article class="phone" aria-label="Your screen">
+          <div class="phone-bar">
+            <span>You</span>
+            <button type="button" class="switch" id="enabled" aria-pressed="true">
+              <span class="switch-label">Seenless</span>
+              <span class="track" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="thread" id="thread">
+            <p class="from">Alex Rivera</p>
+            <p class="preview" id="preview">New message</p>
+            <p class="bubble" id="bubble" hidden></p>
+          </div>
+          <div class="phone-actions">
+            <button type="button" id="open">Open chat</button>
+            <button type="button" id="leave" class="quiet">Leave chat</button>
+          </div>
+          <p class="local-status" id="local-status"></p>
+        </article>
+
+        <article class="phone theirs" aria-label="Alex's screen">
+          <div class="phone-bar">
+            <span>Alex’s screen</span>
+            <span class="pill" id="pill">Delivered</span>
+          </div>
+          <div class="thread sent">
+            <p class="from">To you</p>
+            <p class="bubble out">Did you see the notes I sent over? No rush, just whenever you get a minute.</p>
+            <p class="receipt" id="receipt">Delivered</p>
+          </div>
+          <p class="tally"><strong id="blocked">0</strong> <span id="blocked-label">read receipts blocked in this demo</span></p>
+        </article>
+      </div>
+      <ol class="log" id="log" aria-live="polite"></ol>
+    </section>
+
+    <section class="steps" id="how">
+      <h2>It only has to be on while you are reading</h2>
+      <ol>
+        <li><strong>Turn Seenless on.</strong> The toolbar badge says ON.</li>
+        <li><strong>Open the chat and read it.</strong> The Seen request is dropped before it leaves your browser.</li>
+        <li><strong>Leave the chat.</strong> You can turn Seenless off. The receipt is not sent later, unless you open that chat again while it is off, or you open it in the phone app.</li>
+      </ol>
+    </section>
+
+    <section class="install" id="install">
+      <div>
+        <h2>Install it in Chrome</h2>
+        <p>It also loads in Edge, Brave, and Arc. It does not run inside the X or LinkedIn phone apps.</p>
+        <ol>
+          <li><a href="/seenless.zip">Download seenless.zip</a> and unzip it.</li>
+          <li>Open <code>chrome://extensions</code> and turn on Developer mode.</li>
+          <li>Click Load unpacked and choose the unzipped folder.</li>
+          <li>Reload any X or LinkedIn tabs that were already open.</li>
+        </ol>
+        <p class="fine">X and LinkedIn also have their own read-receipt settings. Seenless is for when you want that off for one session and back on after.</p>
+      </div>
+      <aside>
+        <p class="aside-kicker">What it blocks</p>
+        <ul>
+          <li>X direct-message mark-as-read</li>
+          <li>X “last seen” updates on a conversation</li>
+          <li>X chat mutations whose name is a read or seen receipt</li>
+          <li>LinkedIn seen receipts, and conversation updates that only set read to true</li>
+        </ul>
+        <p class="fine">Sending a message is left alone. A request that carries message text is not blocked, even if it also mentions read.</p>
+      </aside>
+    </section>
+
+    <section class="limits">
+      <h2>Where it stops</h2>
+      <ul>
+        <li>Instagram, Messenger, and WhatsApp Web send receipts on a live socket, not as a separate request. Seenless does not pretend to cover them.</li>
+        <li>After you install or update Seenless, turn on site access for x.com and reload the X tab. Encrypted X Chat is covered. Seen under a message you sent was reported by the other person, including from their phone.</li>
+        <li>Your phone, and any browser where the extension is off, will still send Seen.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Seenless. Read it here. Don’t announce it.</p>
+    <a href="/privacy">Privacy</a>
+    <a href="https://github.com/Anusha0501/twitter-tool">Source</a>
+  </footer>
+  <script src="/demo.js"></script>
+</body>
+</html>
