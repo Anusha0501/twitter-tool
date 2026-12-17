@@ -139,14 +139,7 @@
     if (/seen_until_sequence_id|MarkConversationRead|markConversationRead|mark_conversation_read/i.test(sample)) {
       return true;
     }
-    const values = [];
-    const named = /"(?:encoded_message_event|encoded_message_event_detail)"\s*:\s*"([A-Za-z0-9+/=_-]{16,})"/g;
-    let found = named.exec(sample);
-    while (found && values.length < 8) {
-      values.push(found[1]);
-      found = named.exec(sample);
-    }
-    return values.some((value) => {
+    return encodedEvents(sample).some((value) => {
       const bytes = bytesFromBase64(value);
       return !!(bytes && frameIsReadReceipt(bytes));
     });
@@ -213,6 +206,18 @@
           const child = readStruct();
           if (!child) return null;
           fields.push({ id, child });
+        } else if (type === 11) {
+          if (offset + 4 > data.length) return null;
+          const size = view.getInt32(offset);
+          offset += 4;
+          if (size < 0 || offset + size > data.length) return null;
+          let text = null;
+          if (size <= 128) {
+            text = '';
+            for (let i = 0; i < size; i += 1) text += String.fromCharCode(data[offset + i]);
+          }
+          offset += size;
+          fields.push({ id, text });
         } else if (type === 15) {
           if (offset + 5 > data.length) return null;
           const element = data[offset++];
@@ -257,15 +262,64 @@
     return !!(detail && detailIsRead(detail.child));
   }
 
+  function readEventOf(top) {
+    if (!top) return null;
+    if (eventIsRead(top)) return top;
+    for (const field of top) {
+      if (field.id === 1 && eventIsRead(field.child)) return field.child;
+      if (field.id === 3 && field.items) {
+        const found = field.items.find(eventIsRead);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
   function frameIsReadReceipt(bytes) {
-    const top = parseFrame(bytes);
-    if (!top) return false;
-    if (eventIsRead(top)) return true;
-    return top.some((field) => {
-      if (field.id === 1 && eventIsRead(field.child)) return true;
-      if (field.id === 3 && field.items && field.items.some(eventIsRead)) return true;
-      return false;
-    });
+    return !!readEventOf(parseFrame(bytes));
+  }
+
+  // Which chat a Seen is for and how far it reads, so a chat read while Seenless was on can stay held.
+  function seenInfo(bytes) {
+    const event = readEventOf(parseFrame(bytes));
+    if (!event) return null;
+    const conversation = event.find((field) => field.id === 4 && field.text);
+    const detail = event.find((field) => field.id === 7 && field.child);
+    const holder = detail ? detail.child : event;
+    const read = holder.find((field) => field.id === 12 && field.child);
+    const until = read && read.child.find((field) => field.id === 1 && field.text);
+    if (!conversation) return null;
+    return { conversation: conversation.text, until: until ? until.text : '' };
+  }
+
+  function encodedEvents(sample) {
+    const values = [];
+    const named = /"(?:encoded_message_event|encoded_message_event_detail)"\s*:\s*"([A-Za-z0-9+/=_-]{16,})"/g;
+    let found = named.exec(sample);
+    while (found && values.length < 8) {
+      values.push(found[1]);
+      found = named.exec(sample);
+    }
+    return values;
+  }
+
+  function seenInfoFromBody(body) {
+    for (const value of encodedEvents(String(body || '').slice(0, 250000))) {
+      const bytes = bytesFromBase64(value);
+      const info = bytes && seenInfo(bytes);
+      if (info) return info;
+    }
+    return null;
+  }
+
+  function laterThan(a, b) {
+    const left = String(a || '');
+    const right = String(b || '');
+    if (/^\d+$/.test(left) && /^\d+$/.test(right)) {
+      if (left.length !== right.length) return left.length > right.length;
+      return left > right;
+    }
+    return false;
   }
 
   function frameShape(bytes) {
@@ -282,7 +336,7 @@
     return brief(top, 0).slice(0, 180);
   }
 
-  const api = { precheck, classify, isReadReceiptOp, frameIsReadReceipt, frameShape };
+  const api = { precheck, classify, isReadReceiptOp, frameIsReadReceipt, frameShape, seenInfo, seenInfoFromBody, laterThan };
   const root = typeof globalThis !== 'undefined' ? globalThis : this;
   root.SeenlessMatch = api;
 })();

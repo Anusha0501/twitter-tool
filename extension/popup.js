@@ -1,4 +1,6 @@
-const DEFAULTS = { enabled: true, blockedCount: 0, lastRule: '', debugLog: [] };
+const DEFAULTS = { enabled: true, blockedCount: 0, lastRule: '', debugLog: [], held: {} };
+const heldEl = document.getElementById('held');
+const forgetBtn = document.getElementById('forget');
 const toggle = document.getElementById('toggle');
 const statusEl = document.getElementById('status');
 const countEl = document.getElementById('count');
@@ -14,15 +16,22 @@ const LABELS = {
   'x-last-seen': 'X last-seen update',
   'x-graphql-read': 'X chat read mutation',
   'x-chat-read': 'X Chat Seen receipt',
+  'x-chat-held': 'X Chat kept unseen while off',
   'li-seen-receipt': 'LinkedIn seen receipt',
   'li-mark-read': 'LinkedIn mark-as-read',
 };
 
 function render(state) {
   toggle.checked = !!state.enabled;
+  const heldCount = Object.keys(state.held || {}).length;
   statusEl.textContent = state.enabled
     ? 'On. Chats you open stay unseen.'
-    : 'Off. Read receipts send normally.';
+    : heldCount
+      ? 'Off. New chats send Seen. Chats read while on stay unseen until a newer message is read.'
+      : 'Off. Read receipts send normally.';
+  heldEl.hidden = heldCount === 0;
+  forgetBtn.hidden = heldCount === 0;
+  heldEl.textContent = `${heldCount} X ${heldCount === 1 ? 'chat is' : 'chats are'} held unseen, even with the switch off.`;
   countEl.textContent = String(state.blockedCount || 0);
   if (state.lastRule) {
     lastEl.hidden = false;
@@ -61,9 +70,13 @@ toggle.addEventListener('change', () => {
 chrome.storage.onChanged.addListener(() => {
   refresh();
 });
+forgetBtn.addEventListener('click', () => {
+  chrome.storage.local.set({ held: {} });
+});
+
 copyBtn.addEventListener('click', async () => {
   const state = await chrome.storage.local.get(DEFAULTS);
-  const head = `Seenless ${chrome.runtime.getManifest().version} ${state.enabled ? 'on' : 'off'} blocked ${state.blockedCount || 0}`;
+  const head = `Seenless ${chrome.runtime.getManifest().version} ${state.enabled ? 'on' : 'off'} blocked ${state.blockedCount || 0} held ${Object.keys(state.held || {}).length}`;
   const text = [head].concat(state.debugLog || []).join('\n');
   await navigator.clipboard.writeText(text);
   copyBtn.textContent = 'Copied';

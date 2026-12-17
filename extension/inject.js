@@ -18,9 +18,32 @@
   }
 
   let enabled = true;
+  let held = {};
 
-  function report(rule) {
-    window.postMessage({ source: 'seenless-page', rule }, location.origin);
+  function report(rule, info) {
+    window.postMessage({ source: 'seenless-page', rule, info: info || null }, location.origin);
+  }
+
+  function release(conversation) {
+    window.postMessage({ source: 'seenless-release', conversation }, location.origin);
+  }
+
+  // With Seenless off, a Seen still stops if it only covers messages read while Seenless was on.
+  function heldDecision(url, method, body) {
+    if (!/SendMessageEventMutation/.test(String(url)) || String(method).toUpperCase() !== 'POST') return null;
+    const info = match.seenInfoFromBody(body);
+    if (!info || !Object.prototype.hasOwnProperty.call(held, info.conversation)) return null;
+    if (match.laterThan(info.until, held[info.conversation])) {
+      note('released held chat: newer message read with Seenless off');
+      release(info.conversation);
+      return null;
+    }
+    return info;
+  }
+
+  function hasHeld() {
+    for (const key in held) if (Object.prototype.hasOwnProperty.call(held, key)) return true;
+    return false;
   }
 
   function worthLogging(method, raw) {
@@ -41,6 +64,7 @@
   window.addEventListener('message', (event) => {
     if (event.source !== window || !event.data || event.data.source !== 'seenless-bridge') return;
     enabled = !!event.data.enabled;
+    if (event.data.held && typeof event.data.held === 'object') held = event.data.held;
   });
 
   function bodyText(body) {
@@ -88,7 +112,7 @@
   const originalFetch = window.fetch;
   if (originalFetch) {
     window.fetch = function (input, init) {
-      if (!enabled) return originalFetch.apply(this, arguments);
+      if (!enabled && !hasHeld()) return originalFetch.apply(this, arguments);
 
       const isRequest = typeof Request !== 'undefined' && input instanceof Request;
       let url;
@@ -98,6 +122,19 @@
         method = String((init && init.method) || (isRequest && input.method) || 'GET');
       } catch {
         return originalFetch.apply(this, arguments);
+      }
+
+      if (!enabled) {
+        if (!/SendMessageEventMutation/.test(url)) return originalFetch.apply(this, arguments);
+        const self = this;
+        const args = arguments;
+        return readInspectableBody(input, init, isRequest).then((body) => {
+          const info = heldDecision(url, method, body);
+          if (!info) return originalFetch.apply(self, args);
+          note('kept held chat unseen with Seenless off');
+          report('x-chat-held', info);
+          return fakeResponse(url);
+        }, () => originalFetch.apply(self, args));
       }
 
       const decision = match.precheck(url, method, location.href);
@@ -120,7 +157,7 @@
           return originalFetch.apply(self, args);
         }
         note(`blocked ${rule} ${method} ${safePath(url)}`);
-        report(rule);
+        report(rule, rule === 'x-chat-read' ? match.seenInfoFromBody(body) : null);
         return fakeResponse(url);
       }, () => originalFetch.apply(self, args));
     };
@@ -138,6 +175,15 @@
 
   proto.send = function (body) {
     const info = meta.get(this);
+    if (!enabled && info && hasHeld()) {
+      const kept = heldDecision(info.url, info.method, bodyText(body));
+      if (kept) {
+        note('kept held chat unseen with Seenless off');
+        report('x-chat-held', kept);
+        fakeSuccess(this, info.url);
+        return;
+      }
+    }
     if (enabled && info) {
       const decision = match.precheck(info.url, info.method, location.href);
       if (decision.action === 'block') {
@@ -147,10 +193,11 @@
         return;
       }
       if (decision.action === 'inspect') {
-        const rule = match.classify(info.url, info.method, bodyText(body), location.href);
+        const text = bodyText(body);
+        const rule = match.classify(info.url, info.method, text, location.href);
         if (rule) {
           note(`blocked ${rule} ${info.method} ${safePath(info.url)}`);
-          report(rule);
+          report(rule, rule === 'x-chat-read' ? match.seenInfoFromBody(text) : null);
           fakeSuccess(this, info.url);
           return;
         }

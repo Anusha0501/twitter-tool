@@ -74,14 +74,37 @@ chrome.runtime.onMessage.addListener((message) => {
     }).catch(() => {});
     return;
   }
+  if (message.type === 'release' && typeof message.conversation === 'string') {
+    queue = queue.then(async () => {
+      const state = await chrome.storage.local.get({ held: {} });
+      delete state.held[message.conversation];
+      await chrome.storage.local.set({ held: state.held });
+    }).catch(() => {});
+    return;
+  }
   if (message.type !== 'blocked') return;
   queue = queue.then(async () => {
-    const state = await chrome.storage.local.get({ blockedCount: 0 });
-    await chrome.storage.local.set({
-      blockedCount: state.blockedCount + 1,
-      lastRule: message.rule || '',
-    });
+    const state = await chrome.storage.local.get({ blockedCount: 0, held: {} });
+    const next = { lastRule: message.rule || '' };
+    if (message.rule !== 'x-chat-held') next.blockedCount = state.blockedCount + 1;
+    if (message.rule === 'x-chat-read' && message.conversation) {
+      const held = state.held;
+      if (!held[message.conversation] || laterThan(message.until, held[message.conversation])) {
+        held[message.conversation] = message.until || held[message.conversation] || '';
+      }
+      const ids = Object.keys(held);
+      if (ids.length > 500) delete held[ids[0]];
+      next.held = held;
+    }
+    await chrome.storage.local.set(next);
   }).catch(() => {});
 });
+
+function laterThan(a, b) {
+  const left = String(a || '');
+  const right = String(b || '');
+  if (!/^\d+$/.test(left) || !/^\d+$/.test(right)) return false;
+  return left.length !== right.length ? left.length > right.length : left > right;
+}
 
 init().catch(() => {});

@@ -215,6 +215,15 @@ check('client pin event passes', classify(seenUrl, 'POST', clientRequestBody(cli
 check('requests seen blocks', precheck('https://api.x.com/graphql/abc/MarkMessageRequestsSeenMutation', 'POST', page).rule, 'x-graphql-read');
 check('token mutation passes', precheck('https://api.x.com/graphql/Qh3fZRjPPtPoHYR_2sCZsA/GenerateXChatTokenMutation', 'POST', page).action, 'pass');
 
+const { seenInfoFromBody, laterThan } = context.SeenlessMatch;
+const heldInfo = seenInfoFromBody(clientRequestBody(clientEvent(12, seenBody)));
+check('seen info conversation', heldInfo && heldInfo.conversation, '1632625958758019072-2133270029341011970');
+check('seen info until', heldInfo && heldInfo.until, '2133270029341099999');
+check('seen info ignores pin', seenInfoFromBody(clientRequestBody(clientEvent(17, pinBody))), null);
+check('newer sequence', laterThan('2133270029341100000', '2133270029341099999'), true);
+check('same sequence', laterThan('2133270029341099999', '2133270029341099999'), false);
+check('older sequence', laterThan('999', '2133270029341099999'), false);
+
 function networkBlocked(url) {
   return rules.some((rule) => new RegExp(rule.condition.regexFilter).test(url));
 }

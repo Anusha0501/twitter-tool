@@ -2,7 +2,9 @@
 
 Seenless is a Chrome extension that lets you read X (Twitter) and LinkedIn messages without sending a Seen receipt. This repo also has a small site with a live demo of that behavior.
 
-Turn it on, open the chat, read, leave. The receipt is not stored up and sent later. It goes out only if you open that chat again while Seenless is off, or from a phone app.
+Turn it on, open the chat, read, leave. The receipt is not stored up and sent later.
+
+On encrypted X Chat, a chat you read with Seenless on stays held after you flip the popup switch off. Seen goes out for it only when you read a newer message there with the switch off, open it on the phone app, or click **Let held chats send Seen** in the popup.
 
 ## Try the demo
 
@@ -26,6 +28,7 @@ Seenless only stops read-receipt calls:
 - X `…/dm/conversation/…/mark_read.json`
 - X `…/update_last_seen_event_id.json`
 - X GraphQL mutations whose name is a chat read or seen receipt
+- Encrypted X Chat Seen events sent through `SendMessageEventMutation` (this also stops pin and mark-unread from saving while Seenless is on)
 - LinkedIn seen-receipt URLs, and messaging updates whose body sets `"read": true` without message text
 
 Message sends are not blocked. GET requests are not blocked, so the conversation can still load.
@@ -35,9 +38,10 @@ The check lives in `extension/match.js`. `extension/inject.js` applies it to `fe
 ## Limits
 
 - Instagram, Messenger, and WhatsApp Web are not covered. They send receipts over a socket.
-- The phone apps are not covered.
-- If a site renames the request, the popup counter will not move. In DevTools, filter Network for `read` or `seen`, then add that endpoint in `extension/match.js`.
-- X’s newer encrypted Chat may use a different request than classic DMs.
+- The phone apps, other browsers, and other computers are not covered.
+- Disabling or removing the extension in `chrome://extensions` stops all blocking, including held chats. Use the popup switch instead.
+- Held chats are X Chat only. Classic X DMs and LinkedIn send Seen as soon as you read with the switch off.
+- If a site renames the request, the popup counter will not move. Click **Copy log** in the popup to see what the page sent.
 
 ## Project layout
 
