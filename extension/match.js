@@ -78,10 +78,10 @@
       }
       if (/\/graphql\//i.test(url.pathname)) {
         const op = opFromUrl(url.pathname);
-        if (!op) return { action: 'inspect' };
-        return isReadReceiptOp(op)
-          ? { action: 'block', rule: 'x-graphql-read' }
-          : { action: 'pass' };
+        if (op && isReadReceiptOp(op)) return { action: 'block', rule: 'x-graphql-read' };
+        // Read receipts ride on SendMessageEventMutation. The name looks like a send, so the body has to be checked.
+        if (!op || /MessageEvent|ConversationRead|MarkRead/i.test(op)) return { action: 'inspect' };
+        return { action: 'pass' };
       }
       return { action: 'pass' };
     }
@@ -111,11 +111,9 @@
       return null;
     }
 
-    const sample = String(body || '').slice(0, 8000);
+    const sample = String(body || '').slice(0, 250000);
     if (X_HOST.test(url.hostname)) {
-      if (/seen_until_sequence_id|MarkConversationRead|markConversationRead|mark_conversation_read/i.test(sample)) {
-        return 'x-chat-read';
-      }
+      if (bodyCarriesReadReceipt(sample)) return 'x-chat-read';
       return isReadReceiptOp(opFromBody(sample)) ? 'x-graphql-read' : null;
     }
     if (LINKEDIN_HOST.test(url.hostname)) {
@@ -124,7 +122,167 @@
     return null;
   }
 
-  const api = { precheck, classify, isReadReceiptOp };
+  function bytesFromBase64(value) {
+    try {
+      const cleaned = String(value).replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '');
+      const pad = cleaned.length % 4 === 0 ? '' : '='.repeat(4 - (cleaned.length % 4));
+      const bin = atob(cleaned + pad);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+      return out;
+    } catch {
+      return null;
+    }
+  }
+
+  function bodyCarriesReadReceipt(sample) {
+    if (/seen_until_sequence_id|MarkConversationRead|markConversationRead|mark_conversation_read/i.test(sample)) {
+      return true;
+    }
+    const values = [];
+    const named = /"(?:encoded_message_event|encoded_message_event_detail)"\s*:\s*"([A-Za-z0-9+/=_-]{16,})"/g;
+    let found = named.exec(sample);
+    while (found && values.length < 8) {
+      values.push(found[1]);
+      found = named.exec(sample);
+    }
+    return values.some((value) => {
+      const bytes = bytesFromBase64(value);
+      return !!(bytes && frameIsReadReceipt(bytes));
+    });
+  }
+
+  // Seen is Thrift field 12 on the event detail. The socket wraps that event; GraphQL sends the event itself.
+  function parseFrame(bytes) {
+    const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    if (!data.length || data.length > 200000) return false;
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    let offset = 0;
+
+    function skipFixed(type) {
+      if (type === 2 || type === 3) { offset += 1; return offset <= data.length; }
+      if (type === 6) { offset += 2; return offset <= data.length; }
+      if (type === 8) { offset += 4; return offset <= data.length; }
+      if (type === 4 || type === 10) { offset += 8; return offset <= data.length; }
+      if (type === 11) {
+        if (offset + 4 > data.length) return false;
+        const size = view.getInt32(offset);
+        offset += 4;
+        if (size < 0 || offset + size > data.length) return false;
+        offset += size;
+        return true;
+      }
+      return false;
+    }
+
+    function skipValue(type) {
+      if (type === 12) return !!readStruct();
+      if (type === 15 || type === 14) {
+        if (offset + 5 > data.length) return false;
+        const element = data[offset++];
+        const count = view.getInt32(offset);
+        offset += 4;
+        if (count < 0 || count > 10000) return false;
+        for (let i = 0; i < count; i += 1) if (!skipValue(element)) return false;
+        return true;
+      }
+      if (type === 13) {
+        if (offset + 6 > data.length) return false;
+        const keyType = data[offset++];
+        const valueType = data[offset++];
+        const count = view.getInt32(offset);
+        offset += 4;
+        if (count < 0 || count > 10000) return false;
+        for (let i = 0; i < count; i += 1) {
+          if (!skipValue(keyType) || !skipValue(valueType)) return false;
+        }
+        return true;
+      }
+      return skipFixed(type);
+    }
+
+    function readStruct() {
+      const fields = [];
+      while (offset < data.length) {
+        const type = data[offset++];
+        if (type === 0) return fields;
+        if (offset + 2 > data.length) return null;
+        const id = view.getUint16(offset);
+        offset += 2;
+        if (type === 12) {
+          const child = readStruct();
+          if (!child) return null;
+          fields.push({ id, child });
+        } else if (type === 15) {
+          if (offset + 5 > data.length) return null;
+          const element = data[offset++];
+          const count = view.getInt32(offset);
+          offset += 4;
+          if (count < 0 || count > 10000) return null;
+          const items = [];
+          for (let i = 0; i < count; i += 1) {
+            if (element === 12) {
+              const child = readStruct();
+              if (!child) return null;
+              items.push(child);
+            } else if (!skipValue(element)) return null;
+          }
+          fields.push({ id, items });
+        } else if (!skipValue(type)) return null;
+      }
+      return null;
+    }
+
+    function parse(start) {
+      offset = start;
+      return readStruct();
+    }
+
+    let top = parse(0);
+    if (!top && data.length > 4) {
+      const size = view.getInt32(0);
+      if (size === data.length - 4) top = parse(4);
+    }
+    return top;
+  }
+
+  function detailIsRead(fields) {
+    return !!(fields && fields.some((field) => field.id === 12 && field.child));
+  }
+
+  function eventIsRead(fields) {
+    if (!fields) return false;
+    if (detailIsRead(fields)) return true;
+    const detail = fields.find((field) => field.id === 7 && field.child);
+    return !!(detail && detailIsRead(detail.child));
+  }
+
+  function frameIsReadReceipt(bytes) {
+    const top = parseFrame(bytes);
+    if (!top) return false;
+    if (eventIsRead(top)) return true;
+    return top.some((field) => {
+      if (field.id === 1 && eventIsRead(field.child)) return true;
+      if (field.id === 3 && field.items && field.items.some(eventIsRead)) return true;
+      return false;
+    });
+  }
+
+  function frameShape(bytes) {
+    const top = parseFrame(bytes);
+    if (!top) return 'unparsed';
+    function brief(fields, depth) {
+      if (!fields || depth > 3) return '';
+      return fields.slice(0, 12).map((field) => {
+        if (field.child) return `${field.id}>${brief(field.child, depth + 1)}`;
+        if (field.items) return `${field.id}[${field.items.slice(0, 3).map((item) => brief(item, depth + 1)).join('|')}]`;
+        return String(field.id);
+      }).join(',');
+    }
+    return brief(top, 0).slice(0, 180);
+  }
+
+  const api = { precheck, classify, isReadReceiptOp, frameIsReadReceipt, frameShape };
   const root = typeof globalThis !== 'undefined' ? globalThis : this;
   root.SeenlessMatch = api;
 })();

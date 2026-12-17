@@ -63,6 +63,42 @@
     #count { font-variant-numeric: tabular-nums; }
     .hint, #last, #access { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
     #access { color: #8d3428; font-weight: 600; }
+    #log {
+      max-height: 160px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px;
+      margin: 10px 0 0;
+      font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    #copy {
+      width: 100%;
+      margin-top: 8px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+      color: var(--ink);
+      font: inherit;
+      font-weight: 650;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    #allow {
+      width: 100%;
+      margin-top: 12px;
+      border: 0;
+      border-radius: 999px;
+      background: #0f6e45;
+      color: #fff;
+      font: inherit;
+      font-weight: 650;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
@@ -76,8 +112,11 @@
   <p id="status">Checking…</p>
   <div class="count"><strong id="count">0</strong> read receipts blocked</div>
   <p id="last" hidden></p>
-  <p id="access" hidden>Site access is off for X or LinkedIn. On this extension’s details page, turn on the x.com, twitter.com, and linkedin.com switches, then reload the chat tab.</p>
-  <p class="hint">Keep this on while the chat is open. Seen under a message you sent means the other person read it. This extension cannot block their phone.</p>
+  <p id="access" hidden>X access is off, so this chat can still send Seen. Click Allow, then open the chat again.</p>
+  <button id="allow" type="button" hidden>Allow X and LinkedIn</button>
+  <p class="hint">The count goes up each time a Seen is stopped. While this is on, pinning a message or marking a chat unread on X will not save.</p>
+  <pre id="log">No log yet.</pre>
+  <button id="copy" type="button">Copy log</button>
   <script src="popup.js"></script>
 </body>
 </html>

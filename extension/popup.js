@@ -1,9 +1,13 @@
-const DEFAULTS = { enabled: true, blockedCount: 0, lastRule: '' };
+const DEFAULTS = { enabled: true, blockedCount: 0, lastRule: '', debugLog: [] };
 const toggle = document.getElementById('toggle');
 const statusEl = document.getElementById('status');
 const countEl = document.getElementById('count');
 const lastEl = document.getElementById('last');
 const accessEl = document.getElementById('access');
+const allowBtn = document.getElementById('allow');
+const logEl = document.getElementById('log');
+const copyBtn = document.getElementById('copy');
+const ORIGINS = ['*://*.x.com/*', '*://*.twitter.com/*', '*://*.linkedin.com/*'];
 
 const LABELS = {
   'x-mark-read': 'X mark-as-read',
@@ -26,17 +30,29 @@ function render(state) {
   } else {
     lastEl.hidden = true;
   }
+  const lines = state.debugLog || [];
+  logEl.textContent = lines.length ? lines.join('\n') : 'No log yet. Reload Seenless, refresh the chat, then open this popup again.';
 }
 
 function refresh() {
   return chrome.storage.local.get(DEFAULTS).then(render);
 }
 
-chrome.permissions.contains({
-  origins: ['*://*.x.com/*', '*://*.twitter.com/*', '*://*.linkedin.com/*'],
-}).then((granted) => {
+function showAccess(granted) {
   accessEl.hidden = granted;
-}).catch(() => {});
+  allowBtn.hidden = granted;
+}
+
+chrome.permissions.contains({ origins: ORIGINS }).then(showAccess).catch(() => {});
+
+allowBtn.addEventListener('click', async () => {
+  const granted = await chrome.permissions.request({ origins: ORIGINS });
+  showAccess(granted);
+  if (!granted) return;
+  const tabs = await chrome.tabs.query({ url: ORIGINS });
+  await Promise.all(tabs.map((tab) => chrome.tabs.reload(tab.id)));
+  statusEl.textContent = 'Access allowed. Reopen the chat.';
+});
 
 toggle.disabled = true;
 toggle.addEventListener('change', () => {
@@ -45,6 +61,14 @@ toggle.addEventListener('change', () => {
 chrome.storage.onChanged.addListener(() => {
   refresh();
 });
+copyBtn.addEventListener('click', async () => {
+  const state = await chrome.storage.local.get(DEFAULTS);
+  const head = `Seenless ${chrome.runtime.getManifest().version} ${state.enabled ? 'on' : 'off'} blocked ${state.blockedCount || 0}`;
+  const text = [head].concat(state.debugLog || []).join('\n');
+  await navigator.clipboard.writeText(text);
+  copyBtn.textContent = 'Copied';
+});
+
 refresh().finally(() => {
   toggle.disabled = false;
 });

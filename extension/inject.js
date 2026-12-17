@@ -5,12 +5,37 @@
   window.__seenless = true;
 
   const match = window.SeenlessMatch;
-  if (!match) return;
+
+  function note(line) {
+    const text = String(line).replace(/\?[^ \n]*/g, '').replace(/\s+/g, ' ').slice(0, 220);
+    try { console.info('[seenless]', text); } catch { /* ignore */ }
+    window.postMessage({ source: 'seenless-debug', line: text }, location.origin);
+  }
+
+  if (!match) {
+    note('error matcher missing');
+    return;
+  }
 
   let enabled = true;
 
   function report(rule) {
     window.postMessage({ source: 'seenless-page', rule }, location.origin);
+  }
+
+  function worthLogging(method, raw) {
+    if (/\.(?:js|css|png|jpe?g|svg|woff2?|map)(?:$|\?)/i.test(raw)) return false;
+    if (!/graphql|\/dm\/|\/chat\/|message|seen|read/i.test(raw)) return false;
+    return method !== 'GET' || /graphql|\/dm\/|\/chat\/conversations/i.test(raw);
+  }
+
+  function safePath(raw) {
+    try {
+      const url = new URL(raw, location.href);
+      return `${url.host}${url.pathname}`;
+    } catch {
+      return 'url';
+    }
   }
 
   window.addEventListener('message', (event) => {
@@ -46,8 +71,15 @@
     return Promise.resolve('');
   }
 
-  function fakeResponse() {
-    return new Response('{"status":"ok"}', {
+  // X Chat retries a failed Seen later, so the reply has to look like the real success reply.
+  const SEEN_OK = '{"data":{"xchat_send_message_event":{"__typename":"XChatSendMessageEventResponse","encoded_message_event":null,"error_code":null}}}';
+
+  function fakeBody(url) {
+    return /SendMessageEventMutation/.test(String(url)) ? SEEN_OK : '{"status":"ok"}';
+  }
+
+  function fakeResponse(url) {
+    return new Response(fakeBody(url), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
@@ -69,19 +101,27 @@
       }
 
       const decision = match.precheck(url, method, location.href);
-      if (decision.action === 'pass') return originalFetch.apply(this, arguments);
+      if (decision.action === 'pass') {
+        if (worthLogging(method, url)) note(`pass ${method} ${safePath(url)}`);
+        return originalFetch.apply(this, arguments);
+      }
       if (decision.action === 'block') {
+        note(`blocked ${decision.rule} ${method} ${safePath(url)}`);
         report(decision.rule);
-        return Promise.resolve(fakeResponse());
+        return Promise.resolve(fakeResponse(url));
       }
 
       const self = this;
       const args = arguments;
       return readInspectableBody(input, init, isRequest).then((body) => {
         const rule = match.classify(url, method, body, location.href);
-        if (!rule) return originalFetch.apply(self, args);
+        if (!rule) {
+          note(`pass ${method} ${safePath(url)}`);
+          return originalFetch.apply(self, args);
+        }
+        note(`blocked ${rule} ${method} ${safePath(url)}`);
         report(rule);
-        return fakeResponse();
+        return fakeResponse(url);
       }, () => originalFetch.apply(self, args));
     };
   }
@@ -101,17 +141,20 @@
     if (enabled && info) {
       const decision = match.precheck(info.url, info.method, location.href);
       if (decision.action === 'block') {
+        note(`blocked ${decision.rule} ${info.method} ${safePath(info.url)}`);
         report(decision.rule);
-        fakeSuccess(this);
+        fakeSuccess(this, info.url);
         return;
       }
       if (decision.action === 'inspect') {
         const rule = match.classify(info.url, info.method, bodyText(body), location.href);
         if (rule) {
+          note(`blocked ${rule} ${info.method} ${safePath(info.url)}`);
           report(rule);
-          fakeSuccess(this);
+          fakeSuccess(this, info.url);
           return;
         }
+        note(`pass ${info.method} ${safePath(info.url)}`);
       }
     }
     return originalSend.apply(this, arguments);
@@ -125,15 +168,16 @@
     }
   }
 
-  function fakeSuccess(xhr) {
+  function fakeSuccess(xhr, url) {
+    const text = fakeBody(url);
     setTimeout(() => {
       let json = false;
       try { json = xhr.responseType === 'json'; } catch { json = false; }
       define(xhr, 'readyState', 4);
       define(xhr, 'status', 200);
       define(xhr, 'statusText', 'OK');
-      define(xhr, 'response', json ? { status: 'ok' } : '{"status":"ok"}');
-      define(xhr, 'responseText', '{"status":"ok"}');
+      define(xhr, 'response', json ? JSON.parse(text) : text);
+      define(xhr, 'responseText', text);
       xhr.getResponseHeader = (name) => (/^content-type$/i.test(name) ? 'application/json' : null);
       xhr.getAllResponseHeaders = () => 'content-type: application/json\r\n';
       xhr.dispatchEvent(new Event('readystatechange'));
@@ -143,25 +187,93 @@
   }
 
   const NativeWebSocket = window.WebSocket;
-  if (NativeWebSocket) {
+  if (NativeWebSocket && NativeWebSocket.prototype && !NativeWebSocket.prototype.__seenlessSend) {
     const receiptText = /MarkConversationRead|markConversationRead|mark_conversation_read|seen_until_sequence/i;
+    const nativeSend = NativeWebSocket.prototype.send;
+    function bytesOf(data) {
+      if (data instanceof ArrayBuffer) return new Uint8Array(data);
+      if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      return null;
+    }
     function frameText(data) {
       if (typeof data === 'string') return data;
       return bodyText(data);
     }
+    function isReceipt(data) {
+      try {
+        const bytes = bytesOf(data);
+        if (bytes && match.frameIsReadReceipt && match.frameIsReadReceipt(bytes)) return true;
+        return receiptText.test(frameText(data) || '');
+      } catch {
+        return false;
+      }
+    }
+    function watched(socket) {
+      try { return /chat/i.test(String(socket.url)); } catch { return false; }
+    }
+    const seenSockets = new WeakSet();
+    function socketLabel(socket) {
+      try {
+        const url = new URL(socket.url);
+        return `${url.host}${url.pathname}`;
+      } catch {
+        return 'socket';
+      }
+    }
+    function shapeOf(data) {
+      const bytes = bytesOf(data);
+      if (!bytes || !match.frameShape) return typeof data;
+      const shape = match.frameShape(bytes);
+      if (shape !== 'unparsed') return shape;
+      const count = Math.min(12, bytes.length);
+      let hex = '';
+      for (let i = 0; i < count; i += 1) hex += bytes[i].toString(16).padStart(2, '0');
+      return `unparsed ${bytes.length} ${hex}`;
+    }
+    function patchedSend(data) {
+      if (!seenSockets.has(this)) {
+        seenSockets.add(this);
+        note(`socket ${socketLabel(this)}`);
+      }
+      if (!enabled || !watched(this)) return nativeSend.apply(this, arguments);
+      if (typeof Blob !== 'undefined' && data instanceof Blob) {
+        const socket = this;
+        const where = socketLabel(socket);
+        data.arrayBuffer().then((buffer) => {
+          const bytes = new Uint8Array(buffer);
+          const shape = match.frameShape ? match.frameShape(bytes) : 'blob';
+          if (match.frameIsReadReceipt(bytes)) {
+            note(`blocked ws ${where} ${shape}`);
+            report('x-chat-read');
+            return;
+          }
+          note(`ws sent ${where} ${shape}`);
+          nativeSend.call(socket, data);
+        }).catch(() => nativeSend.call(socket, data));
+        return;
+      }
+      if (isReceipt(data)) {
+        note(`blocked ws ${socketLabel(this)} ${shapeOf(data)}`);
+        report('x-chat-read');
+        return;
+      }
+      note(`ws sent ${socketLabel(this)} ${shapeOf(data)}`);
+      return nativeSend.apply(this, arguments);
+    }
+    patchedSend.__seenlessSend = true;
+    NativeWebSocket.prototype.send = patchedSend;
+
     function WrappedWebSocket(url, protocols) {
       const socket = protocols === undefined
         ? new NativeWebSocket(url)
         : new NativeWebSocket(url, protocols);
-      const send = socket.send;
-      const watch = /chat-ws\.x\.com|chat\.x\.com/i.test(String(url));
-      socket.send = function (data) {
-        if (enabled && watch && receiptText.test(frameText(data) || '')) {
-          report('x-chat-read');
-          return;
-        }
-        return send.apply(this, arguments);
-      };
+      try {
+        const parsed = new URL(String(url), location.href);
+        note(`socket ${parsed.host}${parsed.pathname}`);
+      } catch {
+        note('socket');
+      }
+      seenSockets.add(socket);
       return socket;
     }
     WrappedWebSocket.prototype = NativeWebSocket.prototype;
@@ -184,6 +296,7 @@
             ? match.classify(String(url), 'POST', bodyText(data), href)
             : null;
         if (rule) {
+          note(`blocked ${rule} BEACON ${safePath(url)}`);
           report(rule);
           return true;
         }
@@ -191,4 +304,15 @@
       return originalBeacon(url, data);
     };
   }
+
+  // Run the matcher on a sample Seen event so the log shows whether this page can recognise one.
+  let check = 'FAILED';
+  try {
+    const sample = '{"variables":{"encoded_message_event":"CwAEAAAACHNlZW5sZXNzDAAHDAAMAAAA"}}';
+    const rule = match.classify('https://api.x.com/graphql/check/SendMessageEventMutation', 'POST', sample, location.href);
+    if (rule === 'x-chat-read') check = 'ok';
+  } catch {
+    check = 'FAILED';
+  }
+  note(`injected ${location.host}${location.pathname} seen-check ${check}`);
 })();
