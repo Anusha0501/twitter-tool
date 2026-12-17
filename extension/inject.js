@@ -28,17 +28,38 @@
     window.postMessage({ source: 'seenless-release', conversation }, location.origin);
   }
 
-  // With Seenless off, a Seen still stops if it only covers messages read while Seenless was on.
-  function heldDecision(url, method, body) {
-    if (!/SendMessageEventMutation/.test(String(url)) || String(method).toUpperCase() !== 'POST') return null;
-    const info = match.seenInfoFromBody(body);
-    if (!info || !Object.prototype.hasOwnProperty.call(held, info.conversation)) return null;
-    if (match.laterThan(info.until, held[info.conversation])) {
-      note('released held chat: newer message read with Seenless off');
-      release(info.conversation);
-      return null;
+  function chatFromUrl() {
+    const found = location.pathname.match(/\/i\/chat\/(g?[0-9]+(?:-[0-9]+)?)/);
+    return found ? found[1] : '';
+  }
+
+  function isChatEvent(url, method) {
+    return /SendMessageEventMutation/.test(String(url)) && String(method).toUpperCase() === 'POST';
+  }
+
+  function isHeld(conversation) {
+    return !!conversation && Object.prototype.hasOwnProperty.call(held, conversation);
+  }
+
+  // Every SendMessageEventMutation is answered here with a success reply. A blocked network
+  // request counts as a failure, and X sends a failed Seen again later.
+  function chatEventDecision(body) {
+    const status = match.eventBodyStatus(body);
+    const pageChat = chatFromUrl();
+    const conversation = (status.info && status.info.conversation) || pageChat;
+    if (enabled) {
+      note(`chat event ${status.kind} ${status.detail}`);
+      if (status.kind === 'other') return { block: true, rule: 'x-chat-event', info: null };
+      return { block: true, rule: 'x-chat-read', info: { conversation, until: (status.info && status.info.until) || '' } };
     }
-    return info;
+    if (status.kind === 'other' || !isHeld(conversation)) return { block: false };
+    if (status.info && match.laterThan(status.info.until, held[conversation])) {
+      note('released held chat: newer message read with Seenless off');
+      release(conversation);
+      return { block: false };
+    }
+    note('kept held chat unseen with Seenless off');
+    return { block: true, rule: 'x-chat-held', info: { conversation, until: '' } };
   }
 
   function hasHeld() {
@@ -88,7 +109,11 @@
     const direct = init && init.body;
     if (direct != null) {
       if (typeof Blob !== 'undefined' && direct instanceof Blob) return direct.text();
-      if (typeof direct.getReader === 'function') return Promise.resolve('');
+      if (typeof direct.getReader === 'function' && typeof direct.tee === 'function') {
+        const [mine, theirs] = direct.tee();
+        init.body = theirs;
+        return new Response(mine).text().catch(() => '');
+      }
       return Promise.resolve(bodyText(direct));
     }
     if (isRequest) return input.clone().text().catch(() => '');
@@ -124,18 +149,17 @@
         return originalFetch.apply(this, arguments);
       }
 
-      if (!enabled) {
-        if (!/SendMessageEventMutation/.test(url)) return originalFetch.apply(this, arguments);
+      if (isChatEvent(url, method)) {
         const self = this;
         const args = arguments;
         return readInspectableBody(input, init, isRequest).then((body) => {
-          const info = heldDecision(url, method, body);
-          if (!info) return originalFetch.apply(self, args);
-          note('kept held chat unseen with Seenless off');
-          report('x-chat-held', info);
+          const decision = chatEventDecision(body);
+          if (!decision.block) return originalFetch.apply(self, args);
+          report(decision.rule, decision.info);
           return fakeResponse(url);
         }, () => originalFetch.apply(self, args));
       }
+      if (!enabled) return originalFetch.apply(this, arguments);
 
       const decision = match.precheck(url, method, location.href);
       if (decision.action === 'pass') {
@@ -175,14 +199,14 @@
 
   proto.send = function (body) {
     const info = meta.get(this);
-    if (!enabled && info && hasHeld()) {
-      const kept = heldDecision(info.url, info.method, bodyText(body));
-      if (kept) {
-        note('kept held chat unseen with Seenless off');
-        report('x-chat-held', kept);
+    if (info && (enabled || hasHeld()) && isChatEvent(info.url, info.method)) {
+      const decision = chatEventDecision(bodyText(body));
+      if (decision.block) {
+        report(decision.rule, decision.info);
         fakeSuccess(this, info.url);
         return;
       }
+      return originalSend.apply(this, arguments);
     }
     if (enabled && info) {
       const decision = match.precheck(info.url, info.method, location.href);

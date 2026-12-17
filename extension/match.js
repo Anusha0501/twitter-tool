@@ -312,6 +312,27 @@
     return null;
   }
 
+  // What a SendMessageEventMutation body carries, described without its contents.
+  function eventBodyStatus(body) {
+    const sample = String(body || '').slice(0, 250000);
+    const values = encodedEvents(sample);
+    if (!values.length) {
+      const keys = (sample.match(/"([A-Za-z_]{2,40})"\s*:/g) || []).slice(0, 8).map((key) => key.replace(/[":\s]/g, ''));
+      return { kind: 'unknown', detail: `no encoded event, ${sample.length} chars, keys ${keys.join('/') || 'none'}` };
+    }
+    for (const value of values) {
+      const bytes = bytesFromBase64(value);
+      if (!bytes) continue;
+      const info = seenInfo(bytes);
+      if (info) return { kind: 'seen', info, detail: frameShape(bytes) };
+      if (frameIsReadReceipt(bytes)) return { kind: 'seen', info: null, detail: frameShape(bytes) };
+      const shape = frameShape(bytes);
+      if (shape !== 'unparsed') return { kind: 'other', detail: shape };
+      return { kind: 'unknown', detail: `unparsed ${bytes.length} bytes` };
+    }
+    return { kind: 'unknown', detail: 'base64 decode failed' };
+  }
+
   function laterThan(a, b) {
     const left = String(a || '');
     const right = String(b || '');
@@ -336,7 +357,7 @@
     return brief(top, 0).slice(0, 180);
   }
 
-  const api = { precheck, classify, isReadReceiptOp, frameIsReadReceipt, frameShape, seenInfo, seenInfoFromBody, laterThan };
+  const api = { precheck, classify, isReadReceiptOp, frameIsReadReceipt, frameShape, seenInfo, seenInfoFromBody, eventBodyStatus, laterThan };
   const root = typeof globalThis !== 'undefined' ? globalThis : this;
   root.SeenlessMatch = api;
 })();

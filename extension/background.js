@@ -56,7 +56,7 @@ function trimLog(lines) {
   const ranked = lines.map((line, index) => ({
     line,
     index,
-    keep: /^(blocked|ws |socket |injected|error)/.test(line) || /MessageEvent|mark_read|\/read|SendMessage/.test(line),
+    keep: /^(blocked|ws |socket |injected|error|chat event|kept|released)/.test(line) || /MessageEvent|mark_read|\/read|SendMessage/.test(line),
   }));
   const extras = ranked.filter((item) => !item.keep);
   const drop = new Set(extras.slice(0, extras.length - 20).map((item) => item.index));
@@ -86,10 +86,11 @@ chrome.runtime.onMessage.addListener((message) => {
   queue = queue.then(async () => {
     const state = await chrome.storage.local.get({ blockedCount: 0, held: {} });
     const next = { lastRule: message.rule || '' };
-    if (message.rule !== 'x-chat-held') next.blockedCount = state.blockedCount + 1;
+    if (message.rule !== 'x-chat-held' && message.rule !== 'x-chat-event') next.blockedCount = state.blockedCount + 1;
+    if (message.rule === 'x-chat-event') delete next.lastRule;
     if (message.rule === 'x-chat-read' && message.conversation) {
       const held = state.held;
-      if (!held[message.conversation] || laterThan(message.until, held[message.conversation])) {
+      if (!(message.conversation in held) || laterThan(message.until, held[message.conversation])) {
         held[message.conversation] = message.until || held[message.conversation] || '';
       }
       const ids = Object.keys(held);

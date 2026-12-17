@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Seenless",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Read messages without sending Seen. Blocks read receipts on X (Twitter) and LinkedIn.",
   "minimum_chrome_version": "111",
   "permissions": ["storage", "declarativeNetRequest", "scripting", "tabs"],

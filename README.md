@@ -4,7 +4,9 @@ Seenless is a Chrome extension that lets you read X (Twitter) and LinkedIn messa
 
 Turn it on, open the chat, read, leave. The receipt is not stored up and sent later.
 
-On encrypted X Chat, a chat you read with Seenless on stays held after you flip the popup switch off. Seen goes out for it only when you read a newer message there with the switch off, open it on the phone app, or click **Let held chats send Seen** in the popup.
+**Keep Seenless on.** That is the only setting that reliably keeps chats unseen.
+
+If you flip the popup switch off, encrypted X Chats you read while it was on stay held. Seen goes out for a held chat only when you read a newer message there with the switch off, open it on the phone app, or click **Let held chats send Seen** in the popup. Everything else sends Seen as normal while the switch is off.
 
 ## Try the demo
 
